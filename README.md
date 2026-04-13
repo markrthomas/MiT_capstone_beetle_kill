@@ -19,6 +19,7 @@ An older placeholder repo (**PyTorchProject-BeetleKill**) was archived after thi
 | `scripts/run_train.sh`, `scripts/run_infer.sh` | Env-var wrappers used by Make (`PYTHON_BIN`, sizes, etc.) |
 | `scripts/connect_github_origin.sh` | Optional helper to merge an existing GitHub repo (legacy) |
 | `scripts/strip_large_git_history_and_push.sh` | **Danger:** rewrite history to drop multi-GB blobs; see [Git & large files](#git--large-files) |
+| `scripts/tune_spruce_hd_f1.py` | Sweep confidence thresholds to maximize **spruce_hd F1** (see [Tuning for best spruce_hd F1](#tuning-for-best-spruce_hd-f1)) |
 | `docs/` | Extra notes (`DATA_AND_LABEL_NOTES.md`, `PIPELINE_QUICKSTART.md`); PDFs via `docs/Makefile` |
 
 Legacy scratch files (`data_loader.py`, `try_read_data.py`) remain for reference but are not part of the main pipeline.
@@ -184,6 +185,8 @@ python3 infer_forest_detector.py \
 - `predictions.json` — list of `{ image_path, predictions: [{ label_name, score, bbox_xyxy, ... }] }`
 - Optional overlay PNG/JPG when `--save-annotated-images` is set.
 
+Use **`--write-json-min-score`** (e.g. `0.01`) to keep **low-score boxes in the JSON** while leaving **`--score-threshold`** higher for cleaner overlays. That JSON is what you need for **threshold tuning** (`scripts/tune_spruce_hd_f1.py`).
+
 Checkpoints are loaded with `torch.load(..., weights_only=False)` so full training dicts load on PyTorch 2.6+.
 
 ---
@@ -209,6 +212,35 @@ To score against **all** annotated images (strict full-dataset FN accounting):
 ```bash
 python3 eval_metrics.py ... --full-dataset-eval
 ```
+
+---
+
+## Tuning for best spruce_hd F1
+
+Rare-class F1 depends strongly on the **confidence cutoff**. After training, run inference on a **fixed validation image set** with a **low JSON floor** so scores are retained, then sweep thresholds:
+
+```bash
+# 1) Export low-score boxes into predictions.json (overlay can stay stricter)
+python3 infer_forest_detector.py \
+  --checkpoint ./outputs/best_fasterrcnn.pt \
+  --input ./path/to/val_images \
+  --output-dir ./tune_preds \
+  --score-threshold 0.5 \
+  --write-json-min-score 0.01 \
+  --device cuda
+
+# 2) Sweep score thresholds; maximize F1 for spruce_hd (same IoU matching as eval_metrics)
+python3 scripts/tune_spruce_hd_f1.py \
+  --data-root ./data/Data_Set_Spruce_Bark_Beetle \
+  --predictions-json ./tune_preds/predictions.json \
+  --label-mode tree_damage \
+  --iou-threshold 0.5 \
+  --target-class spruce_hd \
+  --t-min 0.0 --t-max 0.6 --t-step 0.025 \
+  --output-json ./tune_preds/spruce_hd_sweep.json
+```
+
+Use the reported **best `score_threshold`** when generating final predictions or in deployment. Re-tune if you change the model, label mode, or IoU policy.
 
 ---
 

@@ -133,6 +133,17 @@ def parse_args():
     parser.add_argument("--input", type=Path, required=True, help="Input image file or directory.")
     parser.add_argument("--output-dir", type=Path, default=Path("./predictions"), help="Directory for outputs.")
     parser.add_argument("--score-threshold", type=float, default=0.5, help="Minimum confidence score to keep.")
+    parser.add_argument(
+        "--write-json-min-score",
+        type=float,
+        default=None,
+        help=(
+            "Minimum score to write into predictions.json. "
+            "Default: same as --score-threshold. "
+            "Use a low value (e.g. 0.01) to export low-score boxes for threshold tuning while keeping "
+            "--score-threshold higher for overlays."
+        ),
+    )
     parser.add_argument("--min-size", type=int, default=800, help="Minimum image size for detector transform.")
     parser.add_argument("--max-size", type=int, default=1333, help="Maximum image size for detector transform.")
     parser.add_argument(
@@ -165,11 +176,15 @@ def main():
     if not image_paths:
         raise RuntimeError(f"No input images found at: {args.input}")
 
+    json_min_score = (
+        args.write_json_min_score if args.write_json_min_score is not None else args.score_threshold
+    )
+
     all_results = []
     for image_path in image_paths:
         image = Image.open(image_path).convert("RGB")
         predictions = run_inference(model, image, device)
-        parsed = to_serializable_predictions(predictions, inverse_label_map, args.score_threshold)
+        parsed = to_serializable_predictions(predictions, inverse_label_map, json_min_score)
 
         image_record = {
             "image_path": str(image_path),
