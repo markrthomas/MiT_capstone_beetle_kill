@@ -1,0 +1,51 @@
+# Virtual environment
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Training / inference outputs
+outputs/
+predictions/
+runs/
+.smoke/
+.smoke-gpu/
+.alltest/
+.alltest_venv/
+.alltest*/
+*.pt
+*.pth
+
+# Jupyter
+.ipynb_checkpoints/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/
+
+# Large survey dataset (clone separately or use Git LFS / release asset)
+data/Data_Set_Spruce_Bark_Beetle/
+
+# Legacy / accidental large downloads (never commit)
+data/archive.zip
+data/cifar-10-python.tar.gz
+data/cifar-10-batches-py/
+data/MNIST/
+
+# Local sync / test logs
+.sync_test_log.txt
+GIT_CONNECT_LOG.txt
+strip_push.log
