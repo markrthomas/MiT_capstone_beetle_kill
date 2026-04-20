@@ -36,6 +36,9 @@ class Sample:
     annotation_path: Path
 
 
+IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".JPG", ".JPEG", ".PNG")
+
+
 def normalize_label(value: str) -> str:
     return value.strip().lower().replace(" ", "_")
 
@@ -56,9 +59,30 @@ def compose_label(tree_name: str, damage_name: str, label_mode: str) -> str:
 def discover_samples(data_root: Path) -> List[Sample]:
     samples: List[Sample] = []
     for annotation_path in data_root.rglob("Annotations/*.xml"):
-        image_name = annotation_path.stem + ".jpg"
-        image_path = annotation_path.parent.parent / "Images" / image_name
-        if image_path.exists():
+        root = ET.parse(annotation_path).getroot()
+        image_dir = annotation_path.parent.parent / "Images"
+        candidate_names = [root.findtext("filename", default="").strip(), f"{annotation_path.stem}.jpg"]
+
+        image_path = None
+        for candidate_name in candidate_names:
+            if not candidate_name:
+                continue
+
+            candidate_path = image_dir / Path(candidate_name).name
+            if candidate_path.exists():
+                image_path = candidate_path
+                break
+
+            stem = Path(candidate_name).stem or annotation_path.stem
+            for suffix in IMAGE_SUFFIXES:
+                suffix_candidate = image_dir / f"{stem}{suffix}"
+                if suffix_candidate.exists():
+                    image_path = suffix_candidate
+                    break
+            if image_path is not None:
+                break
+
+        if image_path is not None:
             samples.append(Sample(image_path=image_path, annotation_path=annotation_path))
     return samples
 
@@ -90,6 +114,7 @@ class ForestSurveyDataset(Dataset):
         sample = self.samples[idx]
         image = Image.open(sample.image_path).convert("RGB")
         image_tensor = pil_to_tensor(image).float() / 255.0
+        image_width, image_height = image.size
 
         root = ET.parse(sample.annotation_path).getroot()
         boxes: List[List[float]] = []
@@ -115,6 +140,11 @@ class ForestSurveyDataset(Dataset):
             xmax = float(bndbox.findtext("xmax", default="0"))
             ymax = float(bndbox.findtext("ymax", default="0"))
 
+            xmin = min(max(xmin, 0.0), float(image_width))
+            xmax = min(max(xmax, 0.0), float(image_width))
+            ymin = min(max(ymin, 0.0), float(image_height))
+            ymax = min(max(ymax, 0.0), float(image_height))
+
             if xmax <= xmin or ymax <= ymin:
                 continue
 
@@ -123,8 +153,14 @@ class ForestSurveyDataset(Dataset):
             area.append((xmax - xmin) * (ymax - ymin))
             iscrowd.append(0)
 
+        boxes_tensor = torch.tensor(boxes, dtype=torch.float32)
+        if boxes_tensor.numel() == 0:
+            boxes_tensor = torch.zeros((0, 4), dtype=torch.float32)
+        else:
+            boxes_tensor = boxes_tensor.reshape(-1, 4)
+
         target = {
-            "boxes": torch.tensor(boxes, dtype=torch.float32),
+            "boxes": boxes_tensor,
             "labels": torch.tensor(labels, dtype=torch.int64),
             "image_id": torch.tensor([idx], dtype=torch.int64),
             "area": torch.tensor(area, dtype=torch.float32),
@@ -138,9 +174,20 @@ def collate_fn(batch):
 
 
 def split_samples(samples: List[Sample], val_ratio: float, seed: int) -> Tuple[List[Sample], List[Sample]]:
+    if not 0.0 <= val_ratio < 1.0:
+        raise ValueError("--val-ratio must be in the range [0.0, 1.0).")
+
     shuffled = list(samples)
     random.Random(seed).shuffle(shuffled)
+
+    if len(shuffled) <= 1:
+        return shuffled, []
+
     val_size = int(len(shuffled) * val_ratio)
+    if val_ratio > 0.0:
+        val_size = max(1, val_size)
+        val_size = min(len(shuffled) - 1, val_size)
+
     val_samples = shuffled[:val_size]
     train_samples = shuffled[val_size:]
     return train_samples, val_samples
@@ -175,6 +222,9 @@ def train_one_epoch(model, loader, optimizer, device) -> float:
 
 @torch.inference_mode()
 def evaluate_loss(model, loader, device) -> float:
+    if len(loader) == 0:
+        return float("nan")
+
     # torchvision detection models only return losses in train() mode.
     model.train()
     total_loss = 0.0
@@ -257,6 +307,7 @@ def main():
     model = create_model(num_classes=len(label_map) + 1, min_size=args.min_size, max_size=args.max_size).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
 
+    best_metric = float("inf")
     best_val_loss = float("inf")
     history = []
 
@@ -269,9 +320,14 @@ def main():
         val_loss = evaluate_loss(model, val_loader, device)
         history.append({"epoch": epoch, "train_loss": train_loss, "val_loss": val_loss})
 
-        print(f"Epoch {epoch:03d} | train_loss={train_loss:.4f} | val_loss={val_loss:.4f}")
+        if val_samples:
+            print(f"Epoch {epoch:03d} | train_loss={train_loss:.4f} | val_loss={val_loss:.4f}")
+        else:
+            print(f"Epoch {epoch:03d} | train_loss={train_loss:.4f} | val_loss=n/a (no validation split)")
 
-        if val_loss < best_val_loss:
+        current_metric = train_loss if not val_samples else val_loss
+        if current_metric < best_metric:
+            best_metric = current_metric
             best_val_loss = val_loss
             checkpoint_path = args.output_dir / "best_fasterrcnn.pt"
             torch.save(
@@ -282,6 +338,8 @@ def main():
                     "args": vars(args),
                     "epoch": epoch,
                     "val_loss": val_loss,
+                    "selection_metric": current_metric,
+                    "selection_metric_name": "train_loss" if not val_samples else "val_loss",
                 },
                 checkpoint_path,
             )
@@ -293,7 +351,10 @@ def main():
         json.dump(label_map, f, indent=2, sort_keys=True)
 
     print("Training finished.")
-    print(f"Best val loss: {best_val_loss:.4f}")
+    if val_samples:
+        print(f"Best val loss: {best_val_loss:.4f}")
+    else:
+        print("Best checkpoint selected by train loss because no validation split was created.")
     print(f"Artifacts saved under: {args.output_dir}")
 
 

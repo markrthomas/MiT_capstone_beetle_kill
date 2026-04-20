@@ -39,14 +39,18 @@ The scripts parse VOC-style boxes:
 - `xmin`, `ymin`, `xmax`, `ymax`
 
 Invalid boxes where `xmax <= xmin` or `ymax <= ymin` are skipped.
+Coordinates outside the image are clamped to valid image bounds before training targets are built.
 
 ## Dataset Discovery Rules
 
 `train_forest_detector.py` discovers samples by scanning:
 - `**/Annotations/*.xml`
 
-For each annotation, it expects image path:
-- sibling folder `Images/` with the same stem and `.jpg` extension.
+For each annotation, it resolves the image by:
+- XML `<filename>` in the sibling `Images/` folder when present
+- Otherwise the annotation stem with common suffixes such as `.jpg`, `.jpeg`, or `.png`
+
+This is more tolerant of mixed image extensions than the original same-stem `.jpg` assumption.
 
 ## Reproducibility Notes
 
@@ -54,8 +58,17 @@ Current split is random and controlled by:
 - `--seed`
 - `--val-ratio`
 
+For very small subsets, the training script avoids empty train/validation splits where possible. If no validation split exists, checkpoint selection falls back to training loss.
+
+## Prediction Identity
+
+Inference writes:
+- `image_path`: the full path processed at inference time
+- `image_key`: a stable evaluation key, usually relative to the inference root
+
+Evaluation prefers `image_key` so identically named images from different survey folders are not merged into one metric bucket.
+
 If you need strict reproducibility across machines/runs:
 - Keep the same seed
 - Keep dataset file set unchanged
 - Persist explicit train/val file lists in versioned metadata
-
