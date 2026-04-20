@@ -101,6 +101,8 @@ End-to-end **CPU** train (tiny subset) → infer → eval:
 make smoke-test
 ```
 
+`make smoke-test` now includes explicit artifact validation (fails if expected output files are missing or if inference produces zero predicted boxes), so regressions are caught automatically.
+
 GPU smoke (fails fast with a message if CUDA is unavailable):
 
 ```bash
@@ -108,6 +110,21 @@ make smoke-test-gpu
 ```
 
 Artifacts land under `.smoke/` or `.smoke-gpu/` (ignored by git).
+
+---
+
+## Automated tests
+
+Install isolated test dependencies and run `pytest`:
+
+```bash
+make test-install
+make test
+make check
+```
+
+`make test` runs fast, deterministic unit tests under `tests/` in `.alltest_venv` without touching your training/inference runtime venv.
+`make check` runs both unit tests and the end-to-end smoke test in one command.
 
 ---
 

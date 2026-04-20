@@ -20,15 +20,18 @@ MAX_SAMPLES ?= 0
 MAX_IMAGES ?= 0
 NUM_WORKERS ?= 4
 
-.PHONY: help venv install setup train infer eval smoke-test smoke-test-gpu all clean
+.PHONY: help venv install setup test-venv test-install test check train infer eval smoke-test smoke-test-gpu all clean
 
 help:
 	@echo "Targets:"
 	@echo "  make setup      # create venv, install deps, make scripts executable"
+	@echo "  make test-install # create isolated test venv and install test deps"
+	@echo "  make test       # run automated unit tests (pytest)"
+	@echo "  make check      # run test + smoke-test"
 	@echo "  make train      # train detector"
 	@echo "  make infer      # run inference and save predictions"
 	@echo "  make eval       # evaluate per-class metrics"
-	@echo "  make smoke-test # tiny CPU end-to-end pipeline check"
+	@echo "  make smoke-test # tiny CPU end-to-end pipeline check with artifact assertions"
 	@echo "  make smoke-test-gpu # tiny CUDA check (falls back if unavailable)"
 	@echo "  make all        # train + infer + eval"
 	@echo "  make clean      # remove generated artifacts"
@@ -45,6 +48,23 @@ install: venv
 
 setup: install
 	chmod +x scripts/run_train.sh scripts/run_infer.sh
+
+test-venv:
+	rm -rf .alltest_venv
+	@if [ -x "$(PY)" ]; then \
+		$(PY) -m venv .alltest_venv; \
+	else \
+		$(PYTHON) -m venv .alltest_venv; \
+	fi
+
+test-install: test-venv
+	.alltest_venv/bin/pip install --upgrade pip
+	.alltest_venv/bin/pip install -r requirements.txt -r requirements-dev.txt
+
+test:
+	PYTHONPATH=. .alltest_venv/bin/python -m pytest -q
+
+check: test smoke-test
 
 train:
 	DATA_ROOT=$(DATA_ROOT) \
@@ -103,6 +123,7 @@ smoke-test:
 		--input $(INPUT_PATH) \
 		--output-dir ./.smoke/predictions \
 		--score-threshold 0.2 \
+		--write-json-min-score 0.01 \
 		--max-images 8 \
 		--min-size 320 \
 		--max-size 640 \
@@ -114,6 +135,12 @@ smoke-test:
 		--score-threshold 0.2 \
 		--iou-threshold 0.3 \
 		--output-json ./.smoke/predictions/metrics.json
+	$(PY) scripts/verify_smoke_outputs.py \
+		--predictions-json ./.smoke/predictions/predictions.json \
+		--metrics-json ./.smoke/predictions/metrics.json \
+		--expected-images 8 \
+		--min-total-predictions 1 \
+		--min-images-with-predictions 1
 
 smoke-test-gpu:
 	@if ! $(PY) -c "import torch; raise SystemExit(0 if torch.cuda.is_available() else 1)"; then \
