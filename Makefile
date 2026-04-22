@@ -25,8 +25,8 @@ NUM_WORKERS ?= 4
 help:
 	@echo "Targets:"
 	@echo "  make setup      # create venv, install deps, make scripts executable"
-	@echo "  make test-install # create isolated test venv and install test deps"
-	@echo "  make test       # run automated unit tests (pytest)"
+	@echo "  make test-install # create isolated test venv and install test deps when network is available"
+	@echo "  make test       # run automated unit tests (falls back to PYTHON if .alltest_venv lacks pytest)"
 	@echo "  make check      # run test + smoke-test"
 	@echo "  make train      # train detector"
 	@echo "  make infer      # run inference and save predictions"
@@ -58,11 +58,21 @@ test-venv:
 	fi
 
 test-install: test-venv
-	.alltest_venv/bin/pip install --upgrade pip
-	.alltest_venv/bin/pip install -r requirements.txt -r requirements-dev.txt
+	@if .alltest_venv/bin/pip install --upgrade pip && \
+		.alltest_venv/bin/pip install -r requirements.txt -r requirements-dev.txt; then \
+		echo "Installed test dependencies into .alltest_venv"; \
+	else \
+		echo "WARNING: unable to install test dependencies into .alltest_venv (likely offline)." >&2; \
+		echo "WARNING: 'make test' will fall back to \`$(PYTHON) -m pytest\` if available." >&2; \
+	fi
 
 test:
-	PYTHONPATH=. .alltest_venv/bin/python -m pytest -q
+	@if [ -x .alltest_venv/bin/python ] && .alltest_venv/bin/python -c "import pytest" >/dev/null 2>&1; then \
+		PYTHONPATH=. .alltest_venv/bin/python -m pytest -q; \
+	else \
+		echo "INFO: pytest not available in .alltest_venv; falling back to $(PYTHON)." >&2; \
+		PYTHONPATH=. $(PYTHON) -m pytest -q; \
+	fi
 
 check: test smoke-test
 

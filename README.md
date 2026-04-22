@@ -123,7 +123,9 @@ make test
 make check
 ```
 
-`make test` runs fast, deterministic unit tests under `tests/` in `.alltest_venv` without touching your training/inference runtime venv.
+`make test-install` attempts to populate `.alltest_venv` for isolated tests. If you are offline or behind a restricted network, the target now warns instead of hard-failing.
+`make test` prefers `.alltest_venv` when that venv has `pytest` installed, and otherwise falls back to `python3 -m pytest` from your current environment.
+`make test` runs fast, deterministic unit tests under `tests/` without touching your training/inference runtime venv.
 `make check` runs both unit tests and the end-to-end smoke test in one command.
 
 ---

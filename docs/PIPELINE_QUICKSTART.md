@@ -52,6 +52,15 @@ make smoke-test
 
 `smoke-test` runs a tiny CPU subset (`--max-samples` and `--max-images`) and writes results under `./.smoke/`.
 
+For unit tests, use:
+
+```bash
+make test-install
+make test
+```
+
+If `make test-install` cannot reach package indexes, it now leaves a warning in place and `make test` falls back to `python3 -m pytest` when `pytest` is already available in your active environment.
+
 GPU variant:
 
 ```bash
