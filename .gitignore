@@ -49,3 +49,10 @@ data/MNIST/
 .sync_test_log.txt
 GIT_CONNECT_LOG.txt
 strip_push.log
+
+# Local agent and ad-hoc evaluation outputs
+.codex
+.tmp_eval_data/
+.tmp_eval_preds/
+.tmp_test_outputs/
+.tmp_test_preds/

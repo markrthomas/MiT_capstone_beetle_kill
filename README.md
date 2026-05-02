@@ -54,6 +54,12 @@ data/Data_Set_Spruce_Bark_Beetle/
 
 Each `<object>` in XML should include `<tree>`, `<damage>`, and `<bndbox>` with `xmin`, `ymin`, `xmax`, `ymax`.
 
+Sample discovery uses the XML first:
+- Preferred: XML `<filename>` matched against the sibling `Images/` directory
+- Fallback: annotation stem plus common image suffixes (`.jpg`, `.jpeg`, `.png`)
+
+Invalid boxes are ignored during training/evaluation, and coordinates are clamped to image bounds before building model targets.
+
 **Git:** the large `data/Data_Set_Spruce_Bark_Beetle/` tree is **gitignored** (clone or copy data locally; do not commit multi-GB imagery to GitHub).
 
 ---
@@ -95,6 +101,8 @@ End-to-end **CPU** train (tiny subset) → infer → eval:
 make smoke-test
 ```
 
+`make smoke-test` now includes explicit artifact validation (fails if expected output files are missing or if inference produces zero predicted boxes), so regressions are caught automatically.
+
 GPU smoke (fails fast with a message if CUDA is unavailable):
 
 ```bash
@@ -102,6 +110,23 @@ make smoke-test-gpu
 ```
 
 Artifacts land under `.smoke/` or `.smoke-gpu/` (ignored by git).
+
+---
+
+## Automated tests
+
+Install isolated test dependencies and run `pytest`:
+
+```bash
+make test-install
+make test
+make check
+```
+
+`make test-install` attempts to populate `.alltest_venv` for isolated tests. If you are offline or behind a restricted network, the target now warns instead of hard-failing.
+`make test` prefers `.alltest_venv` when that venv has `pytest` installed, and otherwise falls back to `python3 -m pytest` from your current environment.
+`make test` runs fast, deterministic unit tests under `tests/` without touching your training/inference runtime venv.
+`make check` runs both unit tests and the end-to-end smoke test in one command.
 
 ---
 
@@ -147,6 +172,8 @@ python3 train_forest_detector.py \
 | `--seed` | 42 | Reproducible split + subset shuffle |
 | `--device` | cuda if available | Use `cpu` when needed |
 
+If a tiny subset or a one-image debug run leaves no validation split, training still writes a checkpoint and selects the best epoch by **train loss** instead of validation loss.
+
 **Outputs** (under `--output-dir`):
 
 - `best_fasterrcnn.pt` — checkpoint with `model_state_dict`, `label_map`, `args`
@@ -182,8 +209,10 @@ python3 infer_forest_detector.py \
 
 **Outputs:**
 
-- `predictions.json` — list of `{ image_path, predictions: [{ label_name, score, bbox_xyxy, ... }] }`
+- `predictions.json` — list of `{ image_path, image_key, predictions: [{ label_name, score, bbox_xyxy, ... }] }`
 - Optional overlay PNG/JPG when `--save-annotated-images` is set.
+
+`image_key` is the dataset-relative path when you infer on a directory tree. This prevents collisions when different survey folders contain the same basename.
 
 Use **`--write-json-min-score`** (e.g. `0.01`) to keep **low-score boxes in the JSON** while leaving **`--score-threshold`** higher for cleaner overlays. That JSON is what you need for **threshold tuning** (`scripts/tune_spruce_hd_f1.py`).
 
@@ -206,6 +235,8 @@ python3 eval_metrics.py \
 ```
 
 **Default behavior:** metrics are computed only for **images that appear in `predictions.json`**, so subset inference does not count millions of false negatives on unseen images.
+
+Evaluation now keys images by dataset-relative path when available, with basename fallback for older prediction files or single-directory runs. That makes per-image matching stable even when filenames repeat across sites.
 
 To score against **all** annotated images (strict full-dataset FN accounting):
 

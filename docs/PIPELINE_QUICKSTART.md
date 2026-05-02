@@ -20,17 +20,23 @@ Optional CPU run:
 make train DEVICE=cpu EPOCHS=5 NUM_WORKERS=0
 ```
 
+For very small debug subsets, training may end up with no validation split. In that case the script still saves `best_fasterrcnn.pt` and selects it by training loss.
+
 ## 3) Inference
 
 ```bash
 make infer
 ```
 
+`predictions.json` now includes both `image_path` and `image_key`. When inference runs on a directory tree, `image_key` is relative to the provided input root so repeated basenames from different sites stay distinct in evaluation.
+
 ## 4) Evaluate
 
 ```bash
 make eval
 ```
+
+By default, evaluation only scores images present in `predictions.json`. Use `--full-dataset-eval` with `eval_metrics.py` if you want strict false-negative accounting across every annotated image under `DATA_ROOT`.
 
 ## 5) Full Pipeline
 
@@ -45,6 +51,15 @@ make smoke-test
 ```
 
 `smoke-test` runs a tiny CPU subset (`--max-samples` and `--max-images`) and writes results under `./.smoke/`.
+
+For unit tests, use:
+
+```bash
+make test-install
+make test
+```
+
+If `make test-install` cannot reach package indexes, it now leaves a warning in place and `make test` falls back to `python3 -m pytest` when `pytest` is already available in your active environment.
 
 GPU variant:
 

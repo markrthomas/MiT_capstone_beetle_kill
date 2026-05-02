@@ -23,6 +23,9 @@ from torchvision.transforms.functional import pil_to_tensor
 from torchvision.utils import draw_bounding_boxes
 
 
+IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".JPG", ".JPEG", ".PNG")
+
+
 def create_model(num_classes: int, min_size: int, max_size: int) -> torch.nn.Module:
     model = fasterrcnn_resnet50_fpn(
         weights=None,
@@ -51,14 +54,22 @@ def gather_input_images(input_path: Path, max_images: int = 0) -> List[Path]:
     if input_path.is_file():
         return [input_path]
 
-    patterns = ["*.jpg", "*.jpeg", "*.png", "*.JPG", "*.JPEG", "*.PNG"]
     images = []
-    for pattern in patterns:
-        images.extend(input_path.rglob(pattern))
-    images = sorted(images)
+    for suffix in IMAGE_SUFFIXES:
+        images.extend(input_path.rglob(f"*{suffix}"))
+    images = sorted(set(images))
     if max_images > 0:
         return images[:max_images]
     return images
+
+
+def build_image_key(image_path: Path, input_path: Path) -> str:
+    if input_path.is_dir():
+        try:
+            return str(image_path.resolve().relative_to(input_path.resolve()))
+        except ValueError:
+            pass
+    return image_path.name
 
 
 @torch.inference_mode()
@@ -188,6 +199,7 @@ def main():
 
         image_record = {
             "image_path": str(image_path),
+            "image_key": build_image_key(image_path, args.input),
             "num_predictions": len(parsed),
             "predictions": parsed,
         }

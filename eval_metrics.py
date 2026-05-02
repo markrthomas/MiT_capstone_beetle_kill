@@ -58,11 +58,21 @@ def load_ground_truth(
     allowed_images: set | None = None,
 ) -> Dict[str, List[Dict]]:
     by_image: Dict[str, List[Dict]] = defaultdict(list)
+    data_root_resolved = data_root.resolve()
 
     for xml_path in data_root.rglob("Annotations/*.xml"):
         root = ET.parse(xml_path).getroot()
         filename = root.findtext("filename", default=f"{xml_path.stem}.jpg")
-        image_key = Path(filename).name
+        basename_key = Path(filename).name
+        image_path = xml_path.parent.parent / "Images" / Path(filename).name
+        try:
+            image_key = str(image_path.resolve().relative_to(data_root_resolved))
+        except ValueError:
+            image_key = basename_key
+
+        if allowed_images is not None and image_key not in allowed_images and basename_key in allowed_images:
+            image_key = basename_key
+
         if allowed_images is not None and image_key not in allowed_images:
             continue
 
@@ -86,12 +96,23 @@ def load_ground_truth(
     return by_image
 
 
-def load_predictions(predictions_path: Path, score_threshold: float) -> Dict[str, List[Dict]]:
+def normalize_prediction_key(image_path: str, image_key: str | None, data_root: Path) -> str:
+    if image_key:
+        return image_key
+
+    candidate = Path(image_path)
+    try:
+        return str(candidate.resolve().relative_to(data_root.resolve()))
+    except ValueError:
+        return candidate.name
+
+
+def load_predictions(predictions_path: Path, score_threshold: float, data_root: Path) -> Dict[str, List[Dict]]:
     raw = json.loads(predictions_path.read_text(encoding="utf-8"))
     by_image: Dict[str, List[Dict]] = {}
 
     for row in raw:
-        image_key = Path(row["image_path"]).name
+        image_key = normalize_prediction_key(row["image_path"], row.get("image_key"), data_root)
         filtered = []
         for pred in row.get("predictions", []):
             if float(pred["score"]) < score_threshold:
@@ -212,7 +233,7 @@ def parse_args():
 
 def main():
     args = parse_args()
-    pred_by_image = load_predictions(args.predictions_json, args.score_threshold)
+    pred_by_image = load_predictions(args.predictions_json, args.score_threshold, args.data_root)
     allowed_images = None if args.full_dataset_eval else set(pred_by_image.keys())
     gt_by_image = load_ground_truth(args.data_root, args.label_mode, allowed_images=allowed_images)
 
